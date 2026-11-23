@@ -14,3 +14,8 @@ node_modules/
 frontend/package-lock.json
 frontend/package.json
 .gitignore
+frontend/public/images
+!frontend/public/images/
+frontend/public/images/*
+!frontend/public/images/cities/
+!frontend/public/images/cities/**
