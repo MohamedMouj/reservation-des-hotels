@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import GestionReservations from '../../services/GestionReservations';
+import GestionHotelsService from '../../services/GestionHotels';
 import messageErreur from '../../services/messageErreur';
+import ConfirmationModal from '../../components/ConfirmationModal';
 
 function Reservations() {
   const [pagination, setPagination] = useState(null);
@@ -9,6 +11,7 @@ function Reservations() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [reservationAAnnuler, setReservationAAnnuler] = useState(null);
 
   const chargerReservations = useCallback(async (pageDemandee = 1) => {
     try {
@@ -41,36 +44,20 @@ function Reservations() {
     }
   }
 
-  async function confirmerEspeces(reservation) {
-    try {
-      setError('');
-      const result = await GestionReservations.confirmerPaiementEspeces(reservation.id);
-      setMessage(result.message);
-      await chargerReservations();
-    } catch (requestError) {
-      setError(messageErreur(requestError, 'Le paiement n’a pas pu être confirmé.'));
-    }
-  }
-
-  async function confirmerRemboursement(reservation) {
-    try {
-      setError('');
-      const result = await GestionReservations.confirmerRemboursementEspeces(reservation.id);
-      setMessage(result.message);
-      await chargerReservations();
-    } catch (requestError) {
-      setError(messageErreur(requestError, 'Le remboursement n’a pas pu être confirmé.'));
-    }
+  async function confirmerAnnulation() {
+    if (!reservationAAnnuler) return;
+    await modifierStatut(reservationAAnnuler, 'annulee');
+    setReservationAAnnuler(null);
   }
 
   function statutPaiement(payment) {
     const labels = {
       en_attente: 'En attente',
-      payee_demo: 'Paiement de démonstration',
-      payee: 'Reçu',
-      remboursement_a_traiter: 'Remboursement à confirmer',
-      remboursee_demo: 'Remboursé (démo)',
-      remboursee: 'Remboursé en espèces',
+      payee_demo: 'Démo (aucun débit réel)',
+      payee: 'Statut historique conservé',
+      remboursement_a_traiter: 'Statut historique conservé',
+      remboursee_demo: 'Démo (aucun remboursement réel)',
+      remboursee: 'Statut historique conservé',
     };
     return labels[payment?.payment_status] || 'Sans paiement';
   }
@@ -112,45 +99,54 @@ function Reservations() {
                   </tr>
                 </thead>
                 <tbody>
-                  {pagination.data.map((reservation) => (
-                    <tr key={reservation.id}>
-                      <td>{reservation.user?.name}<br /><small>{reservation.user?.email}</small></td>
-                      <td>{reservation.room?.hotel?.nom}<br /><small>Chambre {reservation.room?.numero} · {reservation.room?.type}</small></td>
-                      <td>{new Date(reservation.date_arrivee).toLocaleDateString('fr-FR')}<br />au {new Date(reservation.date_depart).toLocaleDateString('fr-FR')}</td>
-                      <td>{reservation.nombre_personnes}</td>
-                      <td>{reservation.prix_total} MAD</td>
-                      <td>
-                        {reservation.payment?.payment_method === 'en_ligne_demo' ? 'Démo' : 'Espèces'}
-                        <br />
-                        <small>{statutPaiement(reservation.payment)}</small>
-                      </td>
-                      <td>{reservation.statut === 'confirmee' ? 'Confirmée' : 'Annulée'}</td>
-                      <td className="action-cell">
-                        {reservation.statut === 'confirmee' ? (
-                          <button
-                            type="button"
-                            className="button-danger"
-                            onClick={() => modifierStatut(reservation, 'annulee')}
-                          >
-                            Annuler
-                          </button>
-                        ) : <span>Historique conservé</span>}
-                        {reservation.payment?.payment_method === 'especes'
-                          && reservation.payment.payment_status === 'en_attente'
-                          && reservation.statut === 'confirmee' && (
-                            <button type="button" onClick={() => confirmerEspeces(reservation)}>
-                              Confirmer les espèces reçues
-                            </button>
+                  {pagination.data.map((reservation) => {
+                    const hotelCover = reservation.room?.hotel?.photos?.find((photo) => photo.is_cover)
+                      || reservation.room?.hotel?.photos?.[0];
+                    const roomCover = reservation.room?.photos?.find((photo) => photo.is_cover)
+                      || reservation.room?.photos?.[0];
+
+                    return (
+                      <tr key={reservation.id}>
+                        <td>{reservation.user?.name}<br /><small>{reservation.user?.email}</small></td>
+                        <td>
+                          {(hotelCover || roomCover) && (
+                            <div className="reservation-photo-pair">
+                              {hotelCover && <img src={GestionHotelsService.getPhotoUrl(hotelCover.path)} alt={`Hôtel ${reservation.room?.hotel?.nom || ''}`} />}
+                              {roomCover && <img src={GestionHotelsService.getPhotoUrl(roomCover.path)} alt={`Chambre ${reservation.room?.numero}`} />}
+                            </div>
                           )}
-                        {reservation.payment?.payment_method === 'especes'
-                          && reservation.payment.payment_status === 'remboursement_a_traiter' && (
-                            <button type="button" onClick={() => confirmerRemboursement(reservation)}>
-                              Confirmer le remboursement espèces
+                          {reservation.room?.hotel?.nom}<br /><small>Chambre {reservation.room?.numero} · {reservation.room?.type}</small>
+                        </td>
+                        <td>{new Date(reservation.date_arrivee).toLocaleDateString('fr-FR')}<br />au {new Date(reservation.date_depart).toLocaleDateString('fr-FR')}</td>
+                        <td>{reservation.nombre_personnes}</td>
+                        <td>{reservation.prix_total} MAD</td>
+                        <td>
+                          {reservation.payment?.payment_method === 'en_ligne_demo'
+                            ? 'Paiement de démonstration'
+                            : 'Mode historique (lecture seule)'}
+                          <br />
+                          <small>{statutPaiement(reservation.payment)}</small>
+                        </td>
+                        <td>{reservation.statut === 'confirmee' ? 'Confirmée' : 'Annulée'}</td>
+                        <td className="action-cell">
+                          {reservation.statut !== 'confirmee' ? (
+                            <span>Historique conservé</span>
+                          ) : reservation.can_cancel ? (
+                            <button
+                              type="button"
+                              className="button-danger"
+                              disabled={loading}
+                              onClick={() => setReservationAAnnuler(reservation)}
+                            >
+                              Annuler
                             </button>
+                          ) : (
+                            <span>Annulation impossible à partir de la date d’arrivée</span>
                           )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -168,6 +164,15 @@ function Reservations() {
           )}
         </>
       )}
+      <ConfirmationModal
+        open={Boolean(reservationAAnnuler)}
+        title="Confirmer l’annulation"
+        message={`Annuler la réservation de ${reservationAAnnuler?.user?.name || 'ce client'} pour le séjour du ${reservationAAnnuler?.date_arrivee ? new Date(reservationAAnnuler.date_arrivee).toLocaleDateString('fr-FR') : ''} ? Un éventuel paiement de démonstration sera marqué comme remboursé, sans mouvement financier réel.`}
+        confirmLabel="Annuler la réservation"
+        danger
+        onConfirm={confirmerAnnulation}
+        onClose={() => setReservationAAnnuler(null)}
+      />
     </main>
   );
 }
