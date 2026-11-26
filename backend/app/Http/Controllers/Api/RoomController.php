@@ -4,15 +4,18 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Hotel;
-use App\Models\Reservation;
 use App\Models\Room;
+use App\Services\GalleryCleanupService;
+use App\Services\RoomAvailabilityService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class RoomController extends Controller
 {
-    public function availability(Request $request): JsonResponse
+    public function availability(Request $request, RoomAvailabilityService $availability): JsonResponse
     {
         $validated = $request->validate([
             'date_arrivee' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
@@ -20,14 +23,12 @@ class RoomController extends Controller
             'nombre_personnes' => ['required', 'integer', 'min:1', 'max:5'],
         ]);
 
-        $rooms = Room::with('hotel')
-            ->where('estDisponible', true)
-            ->where('capacite', '>=', $validated['nombre_personnes'])
-            ->whereDoesntHave('reservations', function ($query) use ($validated) {
-                $query->where('statut', '!=', Reservation::STATUS_CANCELLED)
-                    ->whereDate('date_arrivee', '<', $validated['date_depart'])
-                    ->whereDate('date_depart', '>', $validated['date_arrivee']);
-            })
+        $rooms = $availability->chambresDisponiblesPourDates(
+            $validated['date_arrivee'],
+            $validated['date_depart'],
+            (int) $validated['nombre_personnes']
+        )
+            ->with(['hotel.villeCatalogue', 'hotel.photos', 'photos'])
             ->orderBy('tarif_nuit')
             ->get();
 
@@ -36,7 +37,11 @@ class RoomController extends Controller
 
     public function index(Hotel $hotel): JsonResponse
     {
-        return response()->json($hotel->chambres()->orderBy('numero')->get());
+        if ($hotel->ville_id === null) {
+            return response()->json(['message' => 'Cet hôtel n’est pas rattaché au catalogue des villes.'], 404);
+        }
+
+        return response()->json($hotel->chambres()->with('photos')->orderBy('numero')->get());
     }
 
     public function store(Request $request, Hotel $hotel): JsonResponse
@@ -51,7 +56,7 @@ class RoomController extends Controller
 
         $room = $hotel->chambres()->create($validated + ['estDisponible' => true]);
 
-        return response()->json($room, 201);
+        return response()->json($room->load('photos'), 201);
     }
 
     public function update(Request $request, Hotel $hotel, Room $room): JsonResponse
@@ -73,19 +78,32 @@ class RoomController extends Controller
         return response()->json($room->fresh());
     }
 
-    public function destroy(Hotel $hotel, Room $room): JsonResponse
+    public function destroy(
+        Hotel $hotel,
+        Room $room,
+        GalleryCleanupService $galleryCleanup
+    ): JsonResponse
     {
         if ((int) $room->hotel_id !== (int) $hotel->id) {
             return response()->json(['message' => 'Chambre introuvable pour cet hôtel.'], 404);
         }
 
         try {
-            $room->delete();
+            $photoPaths = DB::transaction(function () use ($room, $galleryCleanup) {
+                $paths = $galleryCleanup->deleteRoomGalleryRows($room);
+                if (!$room->delete()) {
+                    throw new RuntimeException('Impossible de supprimer cette chambre.');
+                }
+
+                return $paths;
+            });
         } catch (QueryException) {
             return response()->json([
                 'message' => 'Cette chambre ne peut pas être supprimée car elle possède un historique de réservations.',
             ], 409);
         }
+
+        $galleryCleanup->deleteStoredFiles($photoPaths);
 
         return response()->json(null, 204);
     }

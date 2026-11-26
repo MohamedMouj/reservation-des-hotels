@@ -3,65 +3,51 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Payment;
 use App\Models\Reservation;
+use App\Services\ReservationActionResult;
+use App\Services\ReservationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 class AdminReservationController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(
-            Reservation::with(['user:id,name,email', 'room.hotel', 'payment'])
-                ->latest()
-                ->paginate(25)
-        );
+        $reservations = Reservation::with([
+            'user:id,name,email',
+            'room.photos',
+            'room.hotel.photos',
+            'payment',
+        ])
+            ->latest()
+            ->paginate(25);
+        $reservations->getCollection()->each(function (Reservation $reservation): void {
+            $reservation->setAttribute('can_cancel', $reservation->peutEtreAnnulee());
+        });
+
+        return response()->json($reservations);
     }
 
-    public function update(Request $request, Reservation $reservation): JsonResponse
-    {
+    public function update(
+        Request $request,
+        Reservation $reservation,
+        ReservationService $reservations
+    ): JsonResponse {
         $validated = $request->validate([
             'statut' => ['required', 'in:'.Reservation::STATUS_CONFIRMED.','.Reservation::STATUS_CANCELLED],
             'envoyer_email' => ['sometimes', 'boolean'],
         ]);
 
-        $updated = DB::transaction(function () use ($reservation, $validated) {
-            $locked = Reservation::whereKey($reservation->id)->lockForUpdate()->firstOrFail();
+        $updated = $reservations->updateStatus($reservation, $validated['statut']);
 
-            if (
-                $validated['statut'] === Reservation::STATUS_CONFIRMED
-                && $locked->statut === Reservation::STATUS_CANCELLED
-            ) {
-                return null;
-            }
+        if ($updated === ReservationActionResult::NOT_CANCELLABLE) {
+            return response()->json([
+                'message' => 'Seule une réservation confirmée avant la date d’arrivée peut être annulée.',
+            ], 409);
+        }
 
-            if ($validated['statut'] === Reservation::STATUS_CONFIRMED) {
-                if (!$locked->confirmBooking()) {
-                    return null;
-                }
-            } else {
-                $locked->statut = Reservation::STATUS_CANCELLED;
-                $locked->save();
-            }
-
-            if ($locked->statut === Reservation::STATUS_CANCELLED) {
-                $payment = $locked->payment;
-                if (
-                    $payment
-                    && in_array($payment->payment_status, [Payment::STATUS_DEMO_PAID, Payment::STATUS_PAID], true)
-                    && !$payment->refund()
-                ) {
-                    throw new \RuntimeException('Impossible de mettre à jour le statut de remboursement.');
-                }
-            }
-
-            return $locked->load(['user:id,name,email', 'room.hotel', 'payment']);
-        });
-
-        if (!$updated) {
+        if ($updated === ReservationActionResult::CANNOT_REACTIVATE) {
             return response()->json([
                 'message' => 'Une réservation annulée est conservée dans l’historique et ne peut pas être réactivée.',
             ], 409);
@@ -92,53 +78,6 @@ class AdminReservationController extends Controller
         return response()->json([
             'message' => $message,
             'reservation' => $updated,
-        ]);
-    }
-
-    public function confirmerPaiementEspeces(Reservation $reservation): JsonResponse
-    {
-        $payment = $reservation->payment;
-
-        if (
-            !$payment
-            || $payment->payment_method !== Payment::METHOD_CASH
-            || $payment->payment_status !== Payment::STATUS_PENDING
-        ) {
-            return response()->json([
-                'message' => 'Seul un paiement en espèces en attente peut être confirmé.',
-            ], 409);
-        }
-
-        if (!$payment->processPayment()) {
-            return response()->json(['message' => 'Le paiement en espèces n’a pas pu être enregistré.'], 500);
-        }
-
-        return response()->json([
-            'message' => 'Paiement en espèces marqué comme reçu par l’administrateur.',
-            'payment' => $payment,
-        ]);
-    }
-
-    public function confirmerRemboursementEspeces(Reservation $reservation): JsonResponse
-    {
-        $payment = $reservation->payment;
-
-        if (
-            !$payment
-            || $payment->payment_method !== Payment::METHOD_CASH
-            || $payment->payment_status !== Payment::STATUS_REFUND_PENDING
-        ) {
-            return response()->json([
-                'message' => 'Aucun remboursement en espèces n’attend de confirmation.',
-            ], 409);
-        }
-
-        $payment->payment_status = Payment::STATUS_CASH_REFUNDED;
-        $payment->save();
-
-        return response()->json([
-            'message' => 'Remboursement en espèces confirmé par l’administrateur.',
-            'payment' => $payment,
         ]);
     }
 }
