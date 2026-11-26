@@ -4,6 +4,8 @@ import GestionAuth from '../../services/Auth';
 import GestionHotelsService from '../../services/GestionHotels';
 import GestionReservations from '../../services/GestionReservations';
 import messageErreur from '../../services/messageErreur';
+import Modal from '../../components/Modal';
+import ConfirmationModal from '../../components/ConfirmationModal';
 
 function Hotel() {
   const { id } = useParams();
@@ -15,6 +17,7 @@ function Hotel() {
   const [nombrePersonnes, setNombrePersonnes] = useState(searchParams.get('nombre_personnes') || '1');
   const [chambresDisponibles, setChambresDisponibles] = useState([]);
   const [chambreChoisie, setChambreChoisie] = useState(null);
+  const [confirmationReservation, setConfirmationReservation] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('en_ligne_demo');
   const [note, setNote] = useState('5');
   const [commentaire, setCommentaire] = useState('');
@@ -61,13 +64,24 @@ function Hotel() {
     }
   }
 
-  async function reserver(event) {
+  function reserver(event) {
     event.preventDefault();
     setError('');
     setMessage('');
 
     if (!GestionAuth.isAuthenticated() || GestionAuth.getUser()?.role !== 'client') {
       setError('Connectez-vous avec un compte client pour réserver.');
+      return;
+    }
+
+    setConfirmationReservation(true);
+  }
+
+  async function confirmerReservation() {
+    if (!chambreChoisie) return;
+    if (!GestionAuth.isAuthenticated() || GestionAuth.getUser()?.role !== 'client') {
+      setError('Connectez-vous avec un compte client pour réserver.');
+      setConfirmationReservation(false);
       return;
     }
 
@@ -86,6 +100,7 @@ function Hotel() {
       setError(messageErreur(requestError, 'La réservation n’a pas pu être enregistrée.'));
     } finally {
       setSending(false);
+      setConfirmationReservation(false);
     }
   }
 
@@ -121,7 +136,20 @@ function Hotel() {
         <p className="eyebrow">{hotel.ville} · {hotel.address}</p>
         <h1>{hotel.nom}</h1>
         <p>{hotel.description}</p>
+        <p>Monument célèbre : {hotel.villeCatalogue?.monument_celebre}</p>
+        <p>
+          {hotel.distance_monument_km == null
+            ? 'Distance au monument non renseignée'
+            : `À environ ${hotel.distance_monument_km} km du monument`}
+        </p>
         <p>{hotel.avisCount || avis.length} avis · {hotel.chambres.length} chambre(s) référencée(s)</p>
+        {hotel.photos?.length > 0 && (
+          <div className="public-photo-gallery">
+            {hotel.photos.map((photo) => (
+              <img key={photo.id} src={GestionHotelsService.getPhotoUrl(photo.path)} alt={hotel.nom} />
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="content-section">
@@ -164,6 +192,13 @@ function Hotel() {
         <div className="room-grid">
           {chambresDisponibles.map((chambre) => (
             <article className="room-card" key={chambre.id}>
+              {chambre.photos?.length > 0 && (
+                <div className="public-photo-gallery">
+                  {chambre.photos.map((photo) => (
+                    <img key={photo.id} src={GestionHotelsService.getPhotoUrl(photo.path)} alt={`Chambre ${chambre.numero}`} />
+                  ))}
+                </div>
+              )}
               <h3>{chambre.type} · Chambre {chambre.numero}</h3>
               <p>Jusqu’à {chambre.capacite} personne(s)</p>
               <p className="hotel-price">{chambre.tarif_nuit} MAD <span>/ nuit</span></p>
@@ -178,28 +213,51 @@ function Hotel() {
         )}
 
         {chambreChoisie && (
-          <form className="booking-panel" onSubmit={reserver}>
-            <h3>Finaliser la réservation</h3>
-            <p>{chambreChoisie.type} · {dateArrivee} au {dateDepart} · {nombrePersonnes} voyageur(s)</p>
-            <label>
-              Mode de paiement
-              <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                <option value="en_ligne_demo">Paiement en ligne de démonstration (aucun débit réel)</option>
-                <option value="especes">Espèces à l’hôtel</option>
-              </select>
-            </label>
-            <div className="button-row">
-              <button type="submit" disabled={sending}>
-                {sending ? 'Enregistrement…' : 'Confirmer la réservation'}
-              </button>
-              <button type="button" className="button-secondary" onClick={() => setChambreChoisie(null)}>
-                Annuler
-              </button>
-            </div>
-            {!GestionAuth.isAuthenticated() && (
-              <p><Link to="/login">Se connecter</Link> pour continuer.</p>
-            )}
-          </form>
+          <Modal
+            title="Finaliser la réservation"
+            onClose={() => {
+              setConfirmationReservation(false);
+              setChambreChoisie(null);
+            }}
+            closeDisabled={sending}
+            size="compact"
+          >
+            <form className="booking-panel" onSubmit={reserver}>
+              <h3>{chambreChoisie.type} · Chambre {chambreChoisie.numero}</h3>
+              <p>{dateArrivee} au {dateDepart} · {nombrePersonnes} voyageur(s)</p>
+              <label>
+                Mode de paiement
+                <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                  <option value="en_ligne_demo">Paiement en ligne de démonstration (aucun débit réel)</option>
+                </select>
+              </label>
+              {error && <p className="feedback feedback-error" role="alert">{error}</p>}
+              <div className="button-row">
+                <button type="submit" disabled={sending}>
+                  Continuer
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={sending}
+                  onClick={() => setChambreChoisie(null)}
+                >
+                  Annuler
+                </button>
+              </div>
+              {!GestionAuth.isAuthenticated() && (
+                <p><Link to="/login">Se connecter</Link> pour continuer.</p>
+              )}
+            </form>
+            <ConfirmationModal
+              open={confirmationReservation}
+              title="Confirmer la réservation"
+              message={`Confirmer le séjour du ${dateArrivee} au ${dateDepart} ? Le paiement est une démonstration : aucun débit réel ne sera effectué.`}
+              confirmLabel="Confirmer et réserver"
+              onConfirm={confirmerReservation}
+              onClose={() => setConfirmationReservation(false)}
+            />
+          </Modal>
         )}
       </section>
 
@@ -221,6 +279,7 @@ function Hotel() {
 
         <form className="booking-panel" onSubmit={publierAvis}>
           <h3>Évaluer cet hôtel</h3>
+          <p>Un séjour terminé dans cet hôtel est nécessaire pour publier un avis. Les avis multiples sont autorisés.</p>
           <label>
             Note
             <select value={note} onChange={(event) => setNote(event.target.value)}>

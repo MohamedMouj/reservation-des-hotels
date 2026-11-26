@@ -3,25 +3,6 @@ import { Link } from 'react-router-dom';
 import GestionHotelsService from '../../services/GestionHotels';
 import messageErreur from '../../services/messageErreur';
 
-const destinations = [
-  { ville: 'Marrakech', image: '/images/destination-marrakech.jpg', classe: 'destination-large' },
-  { ville: 'Casablanca', image: '/images/destination-morocco.jpg', classe: 'destination-large' },
-  { ville: 'Tanger', image: '/images/destination-beach.jpg', classe: '' },
-  { ville: 'Agadir', image: '/images/destination-beach.jpg', classe: '' },
-  { ville: 'Paris', image: '/images/destination-paris.jpg', classe: '' },
-];
-
-const imagesHoteles = {
-  agadir: '/images/destination-beach.jpg',
-  casa: '/images/destination-morocco.jpg',
-  casablanca: '/images/destination-morocco.jpg',
-  marrakech: '/images/destination-marrakech.jpg',
-  paris: '/images/destination-paris.jpg',
-  taroudant: '/images/destination-marrakech.jpg',
-  tanger: '/images/destination-beach.jpg',
-  tangier: '/images/destination-beach.jpg',
-};
-
 function normaliser(texte = '') {
   return String(texte || '')
     .normalize('NFD')
@@ -40,14 +21,36 @@ function dateApres(date) {
   ].join('-');
 }
 
+function imagePublique(imagePath) {
+  const chemin = (imagePath || 'images/hotel-resort.jpg').replace(/^\/+/, '');
+  const base = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+  return `${base}/${chemin}`;
+}
+
+function utiliserImageSecours(event) {
+  if (event.currentTarget.dataset.secours) return;
+  event.currentTarget.dataset.secours = 'true';
+  event.currentTarget.src = imagePublique('images/hotel-resort.jpg');
+}
+
 function imageHotel(hotel = {}) {
-  const ville = normaliser(hotel.ville);
-  const entree = Object.keys(imagesHoteles).find((cle) => ville.includes(cle));
-  return imagesHoteles[entree] || '/images/hotel-resort.jpg';
+  const couverture = hotel.photos?.find((photo) => photo.is_cover) || hotel.photos?.[0];
+  if (couverture) return GestionHotelsService.getPhotoUrl(couverture.path);
+
+  const villeCatalogue = hotel.villeCatalogue || hotel.ville_catalogue;
+  return imagePublique(villeCatalogue?.image_path);
+}
+
+function imageChambre(chambre = {}) {
+  const couverture = chambre.photos?.find((photo) => photo.is_cover) || chambre.photos?.[0];
+  return couverture
+    ? GestionHotelsService.getPhotoUrl(couverture.path)
+    : imageHotel(chambre.hotel);
 }
 
 function Home() {
   const [hotels, setHotels] = useState([]);
+  const [catalogueVilles, setCatalogueVilles] = useState([]);
   const [recherche, setRecherche] = useState('');
   const [ville, setVille] = useState('');
   const [dateArrivee, setDateArrivee] = useState('');
@@ -62,7 +65,12 @@ function Home() {
   useEffect(() => {
     async function chargerHotels() {
       try {
-        setHotels(await GestionHotelsService.getToutesHotels());
+        const [hotelsData, villesData] = await Promise.all([
+          GestionHotelsService.getToutesHotels(),
+          GestionHotelsService.getVilles(),
+        ]);
+        setHotels(hotelsData);
+        setCatalogueVilles(villesData);
       } catch (requestError) {
         setError(messageErreur(requestError, 'Impossible de charger les hôtels.'));
       } finally {
@@ -73,10 +81,6 @@ function Home() {
     chargerHotels();
   }, []);
 
-  const villes = useMemo(
-    () => [...new Set(hotels.map((hotel) => hotel.ville).filter(Boolean))].sort(),
-    [hotels]
-  );
   const hotelsFiltres = useMemo(() => {
     const terme = normaliser(recherche);
     return hotels.filter((hotel) => {
@@ -111,7 +115,7 @@ function Home() {
       const chambresFiltrees = chambres.filter((chambre) => {
         if (!terme) return true;
         const hotel = normaliser(chambre.hotel?.nom || '');
-        const destination = normaliser(chambre.hotel?.ville || '');
+        const destination = normaliser(chambre.hotel?.ville_catalogue?.nom || chambre.hotel?.ville || '');
         return hotel.includes(terme) || destination.includes(terme) || terme.includes(destination);
       });
       setChambresDisponibles(chambresFiltrees);
@@ -128,11 +132,6 @@ function Home() {
     }
   }
 
-  function choisirDestination(nomVille) {
-    setRecherche(nomVille);
-    setVille('');
-  }
-
   if (loading) return <p className="feedback">Chargement des hôtels…</p>;
 
   return (
@@ -141,7 +140,7 @@ function Home() {
         <div className="home-search-heading">
           <p className="home-kicker">Réservez votre prochaine escapade</p>
           <h1>Un séjour qui vous ressemble</h1>
-          <p>Comparez les hôtels et trouvez une chambre disponible au Maroc et ailleurs.</p>
+          <p>Comparez les hôtels et trouvez une chambre disponible au Maroc.</p>
         </div>
 
         <form className="home-search-form" onSubmit={rechercherDisponibilites}>
@@ -227,7 +226,7 @@ function Home() {
             className="recent-search-card"
             onClick={() => document.getElementById('home-search')?.scrollIntoView({ behavior: 'smooth' })}
           >
-            <img src="/images/destination-marrakech.jpg" alt="" />
+            <img src={imagePublique('images/cities/marrakech.jpg')} alt="" onError={utiliserImageSecours} />
             <span>
               <strong>{rechercheRecente.destination}</strong>
               <small>
@@ -260,18 +259,19 @@ function Home() {
                 <article className="home-property-card" key={chambre.id}>
                   <img
                     className="home-property-image"
-                    src={imageHotel(chambre.hotel)}
-                    alt={`Hôtel ${chambre.hotel?.nom || ''} à ${chambre.hotel?.ville || ''}`}
+                    src={imageChambre(chambre)}
+                    alt={`Chambre ${chambre.numero} à l’hôtel ${chambre.hotel?.nom || ''}`}
+                    onError={utiliserImageSecours}
                   />
                   <div className="home-property-body">
-                    <p className="home-property-location">{chambre.hotel?.ville}</p>
+                    <p className="home-property-location">{chambre.hotel?.ville_catalogue?.nom || chambre.hotel?.ville}</p>
                     <h3>{chambre.hotel?.nom}</h3>
                     <p>{chambre.type} · Chambre {chambre.numero} · {chambre.capacite} personne(s)</p>
                     <div className="home-property-bottom">
                       <strong>{chambre.tarif_nuit} MAD <small>/ nuit</small></strong>
                       <Link
                         className="home-property-link"
-                        to={`/hotel/${chambre.hotel_id}?date_arrivee=${dateArrivee}&date_depart=${dateDepart}&nombre_personnes=${nombrePersonnes}`}
+                        to={`/hotels/${chambre.hotel_id}?date_arrivee=${dateArrivee}&date_depart=${dateDepart}&nombre_personnes=${nombrePersonnes}`}
                       >
                         Voir l’hôtel
                       </Link>
@@ -294,7 +294,7 @@ function Home() {
         </div>
         <div className="home-offers-grid">
           <article className="home-offer-card home-offer-morocco">
-            <img src="/images/destination-morocco.jpg" alt="" />
+            <img src={imagePublique('images/cities/casablanca.jpg')} alt="" onError={utiliserImageSecours} />
             <div>
               <span className="home-offer-label">Escapade marocaine</span>
               <h3>Changez de décor le temps d’un séjour</h3>
@@ -323,20 +323,24 @@ function Home() {
           </div>
         </div>
         <div className="home-destination-grid">
-          {destinations.map((destination) => (
-            <a
-              className={`home-destination-card ${destination.classe}`}
-              href="#home-properties"
-              key={destination.ville}
-              onClick={() => choisirDestination(destination.ville)}
+          {catalogueVilles.map((destination, index) => (
+            <Link
+              className={`home-destination-card ${index < 2 ? 'destination-large' : ''}`}
+              to={`/villes/${destination.slug}`}
+              key={destination.slug}
             >
-              <img src={destination.image} alt="" loading="lazy" />
+              <img
+                src={imagePublique(destination.image_path)}
+                alt=""
+                loading="lazy"
+                onError={utiliserImageSecours}
+              />
               <span className="home-destination-overlay" />
               <span className="home-destination-name">
-                {destination.ville}
+                {destination.nom}
                 <span aria-hidden="true">↗</span>
               </span>
-            </a>
+            </Link>
           ))}
         </div>
       </section>
@@ -352,8 +356,8 @@ function Home() {
             <span>Filtrer par ville</span>
             <select value={ville} onChange={(event) => setVille(event.target.value)}>
               <option value="">Toutes les villes</option>
-              {villes.map((nomVille) => (
-                <option key={nomVille} value={nomVille}>{nomVille}</option>
+              {catalogueVilles.map((villeCatalogue) => (
+                <option key={villeCatalogue.id} value={villeCatalogue.nom}>{villeCatalogue.nom}</option>
               ))}
             </select>
           </label>
@@ -365,12 +369,13 @@ function Home() {
           <div className="home-property-grid">
             {hotelsFiltres.map((hotel) => (
               <article className="home-property-card" key={hotel.id}>
-                <Link to={`/hotel/${hotel.id}`} className="home-property-photo-link" aria-label={`Découvrir ${hotel.nom}`}>
+                <Link to={`/hotels/${hotel.id}`} className="home-property-photo-link" aria-label={`Découvrir ${hotel.nom}`}>
                   <img
                     className="home-property-image"
                     src={imageHotel(hotel)}
                     alt={`Vue de ${hotel.ville}`}
                     loading="lazy"
+                    onError={utiliserImageSecours}
                   />
                   <span className="home-property-heart" aria-hidden="true">♡</span>
                 </Link>
@@ -392,7 +397,7 @@ function Home() {
                       </strong>
                       {hotel.chambres.length > 0 && <small> / nuit</small>}
                     </span>
-                    <Link className="home-property-link" to={`/hotel/${hotel.id}`}>Découvrir</Link>
+                    <Link className="home-property-link" to={`/hotels/${hotel.id}`}>Découvrir</Link>
                   </div>
                 </div>
               </article>

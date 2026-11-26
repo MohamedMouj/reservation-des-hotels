@@ -8,13 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Payment extends Model
 {
     public const METHOD_DEMO = 'en_ligne_demo';
-    public const METHOD_CASH = 'especes';
     public const STATUS_PENDING = 'en_attente';
     public const STATUS_DEMO_PAID = 'payee_demo';
-    public const STATUS_PAID = 'payee';
-    public const STATUS_REFUND_PENDING = 'remboursement_a_traiter';
     public const STATUS_REFUNDED = 'remboursee_demo';
-    public const STATUS_CASH_REFUNDED = 'remboursee';
 
     protected $fillable = [
         'reservation_id',
@@ -36,17 +32,12 @@ class Payment extends Model
 
     public function processPayment(): bool
     {
-        if (
-            !in_array($this->payment_method, [self::METHOD_DEMO, self::METHOD_CASH], true)
-            || $this->payment_status !== self::STATUS_PENDING
-        ) {
+        if ($this->payment_method !== self::METHOD_DEMO || $this->payment_status !== self::STATUS_PENDING) {
             return false;
         }
 
         $this->amount = $this->reservation->prix_total;
-        $this->payment_status = $this->payment_method === self::METHOD_DEMO
-            ? self::STATUS_DEMO_PAID
-            : self::STATUS_PAID;
+        $this->payment_status = self::STATUS_DEMO_PAID;
         $this->payment_date = now()->toDateString();
 
         return $this->save();
@@ -54,19 +45,11 @@ class Payment extends Model
 
     public function refund(): bool
     {
-        if (
-            $this->payment_method === self::METHOD_CASH
-            && $this->payment_status === self::STATUS_PAID
-        ) {
-            $this->payment_status = self::STATUS_REFUND_PENDING;
-        } elseif (
-            $this->payment_method === self::METHOD_DEMO
-            && $this->payment_status === self::STATUS_DEMO_PAID
-        ) {
-            $this->payment_status = self::STATUS_REFUNDED;
-        } else {
+        if ($this->payment_method !== self::METHOD_DEMO || $this->payment_status !== self::STATUS_DEMO_PAID) {
             return false;
         }
+
+        $this->payment_status = self::STATUS_REFUNDED;
 
         return $this->save();
     }

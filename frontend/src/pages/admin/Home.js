@@ -3,6 +3,8 @@ import GestionHotelsService from '../../services/GestionHotels';
 import ListeHotels from '../../components/admin/hotels/ListeHotels';
 import FormulaireHotel from '../../components/admin/hotels/FormulaireHotel';
 import Statistiques from '../../components/admin/hotels/Statistique';
+import Modal from '../../components/Modal';
+import ConfirmationModal from '../../components/ConfirmationModal';
 import messageErreur from '../../services/messageErreur';
 
 
@@ -10,6 +12,7 @@ function AdminHome() {
   const service = GestionHotelsService;
   const [hotels, setHotels] = useState([]);
   const [hotelEdit, setHotelEdit] = useState(null);
+  const [hotelASupprimer, setHotelASupprimer] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [recherche, setRecherche] = useState('');
   const [loading, setLoading] = useState(true);
@@ -20,7 +23,7 @@ function AdminHome() {
     try {
       setLoading(true);
       setError('');
-      const data = await service.getToutesHotels();
+      const data = await service.getToutesHotels(true);
       setHotels(data);
     } catch (error) {
       setError(messageErreur(error, 'Erreur lors du chargement des hôtels.'));
@@ -35,12 +38,14 @@ function AdminHome() {
 
   const ajouterHotel = async (hotelData) => {
     try {
-      await service.ajouterHotel(hotelData);
+      const hotelCree = await service.ajouterHotel(hotelData);
       await chargerHotels();
-      setMessage('Hôtel ajouté.');
-      setShowForm(false);
+      setHotelEdit(hotelCree);
+      setMessage('Hôtel ajouté. Vous pouvez maintenant ajouter ses photos.');
+      return hotelCree;
     } catch (error) {
       setError(messageErreur(error, 'L’hôtel n’a pas pu être ajouté.'));
+      throw error;
     }
   };
 
@@ -51,21 +56,28 @@ function AdminHome() {
       setMessage('Hôtel modifié.');
       setHotelEdit(null);
       setShowForm(false);
+      return true;
     } catch (error) {
       setError(messageErreur(error, 'L’hôtel n’a pas pu être modifié.'));
+      throw error;
     }
   };
 
-  const supprimerHotel = async (id) => {
-    if (window.confirm('Êtes-vous sûr de vouloir supprimer cet hôtel ?')) {
-      try {
-        await service.supprimerHotel(id);
-        await chargerHotels();
-        setMessage('Hôtel supprimé.');
-      } catch (error) {
-        setError(messageErreur(error, 'L’hôtel n’a pas pu être supprimé.'));
-      }
+  const demanderSuppressionHotel = (id) => {
+    setHotelASupprimer(hotels.find((hotel) => hotel.id === id) || { id });
+  };
+
+  const supprimerHotel = async () => {
+    if (!hotelASupprimer) return;
+
+    try {
+      await service.supprimerHotel(hotelASupprimer.id);
+      await chargerHotels();
+      setMessage('Hôtel supprimé.');
+    } catch (error) {
+      setError(messageErreur(error, 'L’hôtel n’a pas pu être supprimé.'));
     }
+    setHotelASupprimer(null);
   };
 
   const editerHotel = (hotel) => {
@@ -109,15 +121,35 @@ function AdminHome() {
         </div>
 
         {showForm && (
-          <FormulaireHotel hotel={hotelEdit} onAjouter={ajouterHotel} onModifier={modifierHotel} onAnnuler={annulerEdition} />
+          <Modal
+            title={hotelEdit ? 'Modifier l’hôtel' : 'Ajouter un hôtel'}
+            onClose={annulerEdition}
+            size="large"
+          >
+            <FormulaireHotel
+              hotel={hotelEdit}
+              onAjouter={ajouterHotel}
+              onModifier={modifierHotel}
+              onAnnuler={annulerEdition}
+            />
+          </Modal>
         )}
 
         {loading ? (
           <div style={{ color: '#fff', textAlign: 'center', padding: '40px' }}>Chargement...</div>
         ) : (
-          <ListeHotels hotels={hotelsFiltres} onEditer={editerHotel} onSupprimer={supprimerHotel} />
+          <ListeHotels hotels={hotelsFiltres} onEditer={editerHotel} onSupprimer={demanderSuppressionHotel} />
         )}
       </div>
+      <ConfirmationModal
+        open={Boolean(hotelASupprimer)}
+        title="Supprimer l’hôtel ?"
+        message={`Voulez-vous vraiment supprimer ${hotelASupprimer?.nom || 'cet hôtel'} ? Cette action est définitive.`}
+        confirmLabel="Supprimer"
+        danger
+        onConfirm={supprimerHotel}
+        onClose={() => setHotelASupprimer(null)}
+      />
     </div>
   );
 }

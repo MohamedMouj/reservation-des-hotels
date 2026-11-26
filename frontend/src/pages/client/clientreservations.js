@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import GestionAuth from '../../services/Auth';
+import GestionHotelsService from '../../services/GestionHotels';
 import GestionReservations from '../../services/GestionReservations';
 import messageErreur from '../../services/messageErreur';
+import ConfirmationModal from '../../components/ConfirmationModal';
 
 function ClientReservations() {
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [reservationAAnnuler, setReservationAAnnuler] = useState(null);
 
   async function chargerReservations() {
     try {
@@ -29,8 +32,6 @@ function ClientReservations() {
   }, []);
 
   async function annuler(reservation) {
-    if (!window.confirm('Confirmer l’annulation de cette réservation ?')) return;
-
     try {
       setError('');
       const response = await GestionReservations.annuler(reservation.id);
@@ -39,6 +40,12 @@ function ClientReservations() {
     } catch (requestError) {
       setError(messageErreur(requestError, 'La réservation n’a pas pu être annulée.'));
     }
+  }
+
+  async function confirmerAnnulation() {
+    if (!reservationAAnnuler) return;
+    await annuler(reservationAAnnuler);
+    setReservationAAnnuler(null);
   }
 
   if (!GestionAuth.isAuthenticated() || GestionAuth.getUser()?.role !== 'client') {
@@ -70,19 +77,32 @@ function ClientReservations() {
         <div className="reservation-list">
           {reservations.map((reservation) => {
             const arrival = reservation.date_arrivee.slice(0, 10);
-            const cancellable = reservation.statut === 'confirmee'
-              && arrival > new Date().toISOString().slice(0, 10);
+            const cancellable = reservation.can_cancel === true;
+            const hotelCover = reservation.room?.hotel?.photos?.find((photo) => photo.is_cover)
+              || reservation.room?.hotel?.photos?.[0];
+            const roomCover = reservation.room?.photos?.find((photo) => photo.is_cover)
+              || reservation.room?.photos?.[0];
             const paymentLabels = {
-              en_attente: 'En attente de règlement à l’hôtel',
+              en_attente: 'En attente',
               payee_demo: 'Paiement de démonstration (aucun débit réel)',
-              payee: 'Reçu',
-              remboursement_a_traiter: 'Remboursement espèces à confirmer',
+              payee: 'Statut de paiement historique',
+              remboursement_a_traiter: 'Remboursement historique à confirmer',
               remboursee_demo: 'Remboursé (démo)',
-              remboursee: 'Remboursé en espèces',
+              remboursee: 'Remboursement historique',
             };
 
             return (
               <article className="reservation-card" key={reservation.id}>
+                {(hotelCover || roomCover) && (
+                  <div className="reservation-photo-pair">
+                    {hotelCover && (
+                      <img src={GestionHotelsService.getPhotoUrl(hotelCover.path)} alt={`Hôtel ${reservation.room?.hotel?.nom || ''}`} />
+                    )}
+                    {roomCover && (
+                      <img src={GestionHotelsService.getPhotoUrl(roomCover.path)} alt={`Chambre ${reservation.room?.numero}`} />
+                    )}
+                  </div>
+                )}
                 <div className="section-heading">
                   <div>
                     <p className="eyebrow">Réservation #{reservation.id}</p>
@@ -98,12 +118,12 @@ function ClientReservations() {
                 <p>
                   Paiement : {reservation.payment?.payment_method === 'en_ligne_demo'
                     ? 'Démonstration sans débit réel'
-                    : 'Espèces à l’hôtel'}
+                    : 'Mode de paiement historique (conservé)'}
                   {' · '}
                   {paymentLabels[reservation.payment?.payment_status] || 'En attente'}
                 </p>
                 {cancellable && (
-                  <button type="button" className="button-danger" onClick={() => annuler(reservation)}>
+                  <button type="button" className="button-danger" onClick={() => setReservationAAnnuler(reservation)}>
                     Annuler la réservation
                   </button>
                 )}
@@ -112,6 +132,15 @@ function ClientReservations() {
           })}
         </div>
       )}
+      <ConfirmationModal
+        open={Boolean(reservationAAnnuler)}
+        title="Confirmer l’annulation"
+        message={`Annuler votre réservation pour le séjour du ${reservationAAnnuler?.date_arrivee ? new Date(reservationAAnnuler.date_arrivee).toLocaleDateString('fr-FR') : ''} ? L’annulation est possible avant l’arrivée; le remboursement éventuel est une opération de démonstration sans mouvement financier réel.`}
+        confirmLabel="Annuler la réservation"
+        danger
+        onConfirm={confirmerAnnulation}
+        onClose={() => setReservationAAnnuler(null)}
+      />
     </main>
   );
 }
