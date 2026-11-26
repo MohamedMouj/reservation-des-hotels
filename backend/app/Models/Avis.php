@@ -12,6 +12,7 @@ class Avis extends Model
     protected $fillable = [
         'user_id',
         'hotel_id',
+        'reservation_id',
         'rate',
         'commentaire',
         'date',
@@ -30,5 +31,10 @@ class Avis extends Model
     public function hotel(): BelongsTo
     {
         return $this->belongsTo(Hotel::class);
+    }
+
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Reservation::class);
     }
 }
