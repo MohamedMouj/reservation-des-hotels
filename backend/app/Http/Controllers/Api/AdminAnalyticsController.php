@@ -17,7 +17,7 @@ class AdminAnalyticsController extends Controller
         return response()->json([
             'total_hotels' => Hotel::count(),
             'total_chambres' => Room::count(),
-            'total_users' => User::where('role', 'client')->count(),
+            'total_users' => User::where('role', User::ROLE_CLIENT)->count(),
             'total_reservations' => Reservation::count(),
             'reservations_confirmees' => Reservation::where('statut', Reservation::STATUS_CONFIRMED)->count(),
             'reservations_annulees' => Reservation::where('statut', Reservation::STATUS_CANCELLED)->count(),
