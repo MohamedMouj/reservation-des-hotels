@@ -12,6 +12,15 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
+    public const ROLE_ADMIN = 'admin';
+    public const ROLE_GERANT = 'gerant';
+    public const ROLE_CLIENT = 'client';
+    public const ROLES = [
+        self::ROLE_ADMIN,
+        self::ROLE_GERANT,
+        self::ROLE_CLIENT,
+    ];
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 

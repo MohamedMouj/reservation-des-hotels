@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import GestionAuth from '../../services/Auth';
+import messageErreur from '../../services/messageErreur';
 
 function Register() {
   const navigate = useNavigate();
@@ -32,12 +33,13 @@ function Register() {
 
       if (user.role === 'admin') {
         navigate('/admin', { replace: true });
+      } else if (user.role === 'gerant') {
+        navigate('/gerant', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
     } catch (error) {
-      const message = error.response?.data?.message;
-      setErreur(message || 'Inscription impossible. Vérifiez les informations saisies.');
+      setErreur(messageErreur(error, 'Inscription impossible. Vérifiez les informations saisies.'));
     }
   }
 

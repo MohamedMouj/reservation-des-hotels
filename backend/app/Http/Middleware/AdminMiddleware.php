@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -13,14 +14,15 @@ class AdminMiddleware
      *
      * @param  Closure(Request): (Response)  $next
      */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        $user=$request->user();
-        if (!$user || $user->role !== "admin") {
-            return response()->json(['message' => 'Accès réservé aux administrateurs.'], 403);
-        }
-        return $next($request);
+        $user = $request->user();
+        $roles = $roles ?: [User::ROLE_ADMIN];
 
-        
+        if (!$user || !in_array($user->role, $roles, true)) {
+            return response()->json(['message' => 'Accès refusé pour cette action.'], 403);
+        }
+
+        return $next($request);
     }
 }

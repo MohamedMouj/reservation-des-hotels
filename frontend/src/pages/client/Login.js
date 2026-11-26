@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import GestionAuth from '../../services/Auth';
+import messageErreur from '../../services/messageErreur';
 
 function Login() {
   const navigate = useNavigate();
@@ -18,11 +19,13 @@ function Login() {
 
       if (user.role === 'admin') {
         navigate('/admin', { replace: true });
+      } else if (user.role === 'gerant') {
+        navigate('/gerant', { replace: true });
       } else {
         navigate('/', { replace: true });
       }
     } catch (error) {
-      setErreur('Email ou mot de passe incorrect.');
+      setErreur(messageErreur(error, 'Impossible de se connecter.'));
     }
   }
 

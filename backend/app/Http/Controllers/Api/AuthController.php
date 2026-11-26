@@ -31,7 +31,7 @@ class AuthController extends Controller
     {
         $request->user()->currentAccessToken()->delete();
 
-        return response()->json(['message' => 'Logged out successfully']);
+        return response()->json(['message' => 'Déconnexion réussie.']);
     }
 
     function register(Request $request)
@@ -48,6 +48,7 @@ class AuthController extends Controller
             'email' => $request->email,
             'password' => bcrypt($request->password),
             'telephone' => $request->telephone,
+            'role' => User::ROLE_CLIENT,
         ]);
         $user->refresh();
 
