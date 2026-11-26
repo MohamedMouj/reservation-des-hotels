@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Hotel;
 use App\Models\Room;
+use App\Models\Ville;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -100,6 +101,10 @@ class HotelSeeder extends Seeder
                 $attributes = [
                     'nom' => $data['nom'],
                     'ville' => $data['ville'],
+                    'ville_id' => Ville::query()
+                        ->where('nom', $data['ville'])
+                        ->firstOrFail()
+                        ->id,
                     'address' => $data['address'],
                     'description' => $data['description'],
                 ];
