@@ -1,7 +1,12 @@
 import axios from 'axios';
 
+const localDevelopmentApiUrl = 'http://127.0.0.1:8000/api';
+const configuredApiUrl = process.env.REACT_APP_API_URL;
+const apiBaseUrl = configuredApiUrl
+  || (process.env.NODE_ENV === 'development' ? localDevelopmentApiUrl : '/api');
+
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api',
+  baseURL: apiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
