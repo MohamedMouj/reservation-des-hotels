@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
 import AdminLayout from './layouts/AdminLayout';
 import AboutUs from './pages/client/aboutus';
@@ -16,6 +16,7 @@ import Hotel from './pages/client/hotel';
 import AdminGuard from './components/AdminGuard';
 import Register from './pages/client/Register';
 import AdminRooms from './pages/admin/Rooms';
+import CityResults from './pages/client/CityResults';
 
 function App() {
   return (
@@ -23,18 +24,22 @@ function App() {
       <Routes>
         <Route path="/" element={<MainLayout />}>
           <Route path="" element={<Home />} />
-          <Route path="hotel/:id" element={<Hotel />} />
+          <Route path="hotels/:id" element={<Hotel />} />
+          <Route path="villes/:slug" element={<CityResults />} />
           <Route path="contact" element={<Contact />} />
           <Route path="aboutus" element={<AboutUs />} />
           <Route path="clientreservations" element={<ClientReservations />} />
           <Route path="login" element={<Login/>} />
           <Route path="register" element={<Register/>} />
         </Route> 
-        <Route path="/admin" element={ <AdminGuard><AdminLayout /> </AdminGuard>}>
-          <Route path="" element={<AdminHome />} />
-          <Route path="reservations" element={<Reservations />} />   
+        <Route path="/admin" element={<AdminGuard allowedRoles={['admin']}><AdminLayout /></AdminGuard>}>
+          <Route index element={<Navigate to="users" replace />} />
           <Route path="users" element={<Users />} />
           <Route path="analysis" element={<Analysis />} />
+        </Route>
+        <Route path="/gerant" element={<AdminGuard allowedRoles={['gerant']}><AdminLayout /></AdminGuard>}>
+          <Route index element={<AdminHome />} />
+          <Route path="reservations" element={<Reservations />} />
           <Route path="hotels/:hotelId/rooms" element={<AdminRooms />} />
         </Route>
       </Routes>
